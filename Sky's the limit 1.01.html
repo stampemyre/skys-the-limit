@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sky's the Limit</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: sans-serif; display: flex; flex-direction: column; background: #121212; color: #fff; }
+    #controls { background: #1e1e24; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid #333; z-index: 1000; }
+    .filter-group { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.82rem; }
+    .filter-group label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+    input[type="number"] { width: 62px; padding: 4px 6px; border-radius: 4px; border: 1px solid #444; background: #2b2b33; color: #fff; }
+    button { background: #4cc9f0; color: #000; border: none; padding: 6px 12px; border-radius: 4px; font-weight: 600; cursor: pointer; }
+    button.sec { background: #2b2b33; color: #fff; border: 1px solid #555; }
+    button:disabled { background: #555; color: #999; }
+    .gh-link { margin-left: auto; font-size: 0.78rem; color: #4cc9f0; text-decoration: none; border: 1px solid rgba(76, 201, 240, 0.4); padding: 4px 9px; border-radius: 4px; background: rgba(76, 201, 240, 0.08); }
+    .gh-link:hover { background: rgba(76, 201, 240, 0.2); }
+    #status { font-size: 0.78rem; color: #aaa; width: 100%; }
+    #map { flex: 1; width: 100%; min-height: 300px; background: #1a1a1a; }
+    .dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+    .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+    .height-label { background: rgba(20, 20, 26, 0.9); color: #fff; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 4px; padding: 1px 4px; font-size: 10px; font-weight: 600; }
+    .height-label.est { color: #ffd166; border-color: rgba(255, 209, 102, 0.5); }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <div class="filter-group">
+      <label><input type="checkbox" class="type-filter" value="mast" checked><span class="legend-dot" style="background:#f72585"></span> Masts</label>
+      <label><input type="checkbox" class="type-filter" value="tower" checked><span class="legend-dot" style="background:#9d4edd"></span> Towers</label>
+      <label><input type="checkbox" class="type-filter" value="wind_turbine" checked><span class="legend-dot" style="background:#4cc9f0"></span> Wind Turbines</label>
+      <label><input type="checkbox" class="type-filter" value="chimney" checked><span class="legend-dot" style="background:#f8961e"></span> Chimneys</label>
+    </div>
+    <div class="filter-group">
+      <label>Min (m): <input type="number" id="minHeight" value="0" min="0" step="10"></label>
+      <label><input type="checkbox" id="includeEstimates" checked> ≈ Estimates</label>
+      <button id="searchBtn">Refresh</button>
+      <button id="locateBtn" class="sec">My Location</button>
+    </div>
+    <a id="ghLink" class="gh-link" target="_blank" rel="noopener">Get the HTML file here</a>
+    <span id="status">Loading map...</span>
+  </div>
+  <div id="map"></div>
+  <script>
+    var repoUser = 'stampemyre';
+    document.getElementById('ghLink').href = 'https://' + ['github', 'com'].join('.') + '/' + repoUser + '/skys-the-limit';
+
+    var statusEl = document.getElementById('status');
+    function loadCSS(href) {
+      return new Promise(function(resolve) {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet'; link.href = href;
+        link.onload = resolve; link.onerror = resolve;
+        document.head.appendChild(link);
+      });
+    }
+    function loadScript(src) {
+      return new Promise(function(resolve, reject) {
+        var script = document.createElement('script');
+        script.src = src; script.onload = resolve;
+        script.onerror = function() { reject(new Error('Failed: ' + src)); };
+        document.body.appendChild(script);
+      });
+    }
+    async function initApp() {
+      try {
+        var cdn = 'https://' + ['unpkg', 'com'].join('.');
+        await Promise.all([
+          loadCSS(cdn + '/leaflet@1.9.4/dist/leaflet.css'),
+          loadCSS(cdn + '/leaflet.markercluster@1.5.3/dist/MarkerCluster.css'),
+          loadCSS(cdn + '/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css'),
+          loadScript(cdn + '/leaflet@1.9.4/dist/leaflet.js')
+        ]);
+        await loadScript(cdn + '/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js');
+        startMap();
+      } catch (err) { statusEl.textContent = 'Library error: ' + err.message; }
+    }
+    function startMap() {
+      var map = L.map('map', { preferCanvas: true }).setView([50.15, 8.62], 11);
+      var tileUrl = 'https://{s}.' + ['tile', 'openstreetmap', 'org'].join('.') + '/{z}/{x}/{y}.png';
+      L.tileLayer(tileUrl, { attribution: '&copy; OSM', maxZoom: 19, className: 'dark-tiles' }).addTo(map);
+
+      var markers = L.markerClusterGroup({ chunkedLoading: true, maxClusterRadius: 45, disableClusteringAtZoom: 14 });
+      map.addLayer(markers);
+
+      var searchBtn = document.getElementById('searchBtn');
+      var locateBtn = document.getElementById('locateBtn');
+      var minHeightInput = document.getElementById('minHeight');
+      var includeEstimatesCb = document.getElementById('includeEstimates');
+      var featureStore = new Map();
+      var activeController = null;
+      var typeColors = { mast: '#f72585', tower: '#9d4edd', wind_turbine: '#4cc9f0', chimney: '#f8961e' };
+
+      function extractNum(val) {
+        if (!val) return null;
+        var m = String(val).replace(',', '.').match(/[\d.]+/);
+        if (!m) return null;
+        var n = parseFloat(m[0]);
+        if (String(val).toLowerCase().indexOf('ft') !== -1) n = Math.round(n * 0.3048 * 10) / 10;
+        return isNaN(n) ? null : n;
+      }
+
+      function classifyFeature(tags) {
+        if (!tags) return 'tower';
+        if (tags['generator:source'] === 'wind' || tags.man_made === 'wind_turbine') return 'wind_turbine';
+        if (tags.man_made === 'mast' || tags.man_made === 'communications_tower') return 'mast';
+        if (tags.man_made === 'chimney') return 'chimney';
+        return 'tower';
+      }
+
+      function resolveHeight(tags, cat) {
+        if (!tags) return { value: null, estimated: false };
+        var keys = ['height', 'seamark:landmark:height', 'building:height'];
+        for (var i = 0; i < keys.length; i++) {
+          var v = extractNum(tags[keys[i]]);
+          if (v && v > 0) return { value: v, estimated: false };
+        }
+        if (cat === 'wind_turbine') {
+          var hub = extractNum(tags['height:hub'] || tags['hub_height']);
+          var rot = extractNum(tags['rotor:diameter']);
+          if (hub && rot) return { value: Math.round(hub + rot / 2), estimated: false };
+          if (hub) return { value: Math.round(hub * 1.45), estimated: true };
+          return { value: 150, estimated: true };
+        }
+        var est = extractNum(tags['est_height']);
+        if (est && est > 0) return { value: est, estimated: true };
+        var sub = (tags['tower:type'] || tags['man_made'] || '').toLowerCase();
+        var con = (tags['tower:construction'] || '').toLowerCase();
+        if (tags.man_made === 'communications_tower') return { value: 120, estimated: true };
+        if (cat === 'mast') return { value: (con === 'guyed_lattice' || con === 'guyed_tube') ? 90 : (sub.indexOf('lighting') !== -1 ? 25 : 45), estimated: true };
+        if (cat === 'tower') return { value: sub === 'observation' ? 30 : (sub === 'water_tower' || tags.man_made === 'water_tower' ? 35 : (sub === 'cooling' ? 100 : 40)), estimated: true };
+        if (cat === 'chimney') return { value: 50, estimated: true };
+        return { value: null, estimated: false };
+      }
+
+      function renderMarkers() {
+        markers.clearLayers();
+        var activeTypes = {};
+        document.querySelectorAll('.type-filter:checked').forEach(function(cb) { activeTypes[cb.value] = true; });
+        var minH = parseFloat(minHeightInput.value) || 0;
+        var allowEst = includeEstimatesCb.checked;
+        var bounds = map.getBounds().pad(0.2);
+        var shown = 0, exact = 0, layerList = [];
+
+        featureStore.forEach(function(item) {
+          if (!bounds.contains([item.lat, item.lon])) return;
+          if (!activeTypes[item.category]) return;
+          if (!allowEst && item.heightInfo.estimated) return;
+          if (minH > 0 && (item.heightInfo.value === null || item.heightInfo.value < minH)) return;
+          if (!item.heightInfo.estimated && item.heightInfo.value !== null) exact++;
+
+          var m = L.circleMarker([item.lat, item.lon], {
+            radius: item.heightInfo.estimated ? 6 : 8,
+            fillColor: typeColors[item.category],
+            color: item.heightInfo.estimated ? '#ccc' : '#fff',
+            weight: item.heightInfo.estimated ? 1 : 2, opacity: 1, fillOpacity: 0.9
+          });
+
+          var hVal = item.heightInfo.value;
+          var hLabel = hVal !== null ? (item.heightInfo.estimated ? '≈' : '') + hVal + 'm' : '?';
+          var title = item.tags.name || item.tags.ref || item.category.replace('_', ' ').toUpperCase();
+          var hDesc = hVal !== null ? (item.heightInfo.estimated ? '≈ ' + hVal + ' m (est.)' : hVal + ' m (exact)') : 'Unknown';
+
+          m.bindTooltip(hLabel, { permanent: true, direction: 'top', offset: [0, -6], className: 'height-label' + (item.heightInfo.estimated ? ' est' : '') });
+          var div = document.createElement('div');
+          div.style.cssText = 'color:#111;min-width:150px;line-height:1.4;font-size:13px;';
+          div.innerText = title + '\nType: ' + item.category.replace('_', ' ') + '\nHeight: ' + hDesc + (item.tags.operator ? '\nOperator: ' + item.tags.operator : '') + '\n' + item.lat.toFixed(5) + ', ' + item.lon.toFixed(5);
+          m.bindPopup(div);
+          layerList.push(m);
+          shown++;
+        });
+        markers.addLayers(layerList);
+        statusEl.textContent = shown + ' in view (' + exact + ' exact, ' + featureStore.size + ' cached)';
+      }
+
+      function raceMirrors(query, signal) {
+        var urls = [
+          'https://' + ['overpass', 'kumi', 'systems'].join('.') + '/api/interpreter',
+          'https://' + ['overpass-api', 'de'].join('.') + '/api/interpreter',
+          'https://' + ['maps', 'mail', 'ru'].join('.') + '/osm/tools/overpass/api/interpreter'
+        ];
+        var attempts = urls.map(function(u) {
+          return fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(query), signal: signal }).then(function(r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.json();
+          });
+        });
+        return Promise.any(attempts);
+      }
+
+      async function fetchStructures(forceRefresh) {
+        if (map.getZoom() < 9) { statusEl.textContent = 'Zoom in (level 9+) for fast load.'; return; }
+        var b = map.getBounds().pad(0.15);
+        var key = 'hp_' + b.getSouth().toFixed(2) + '_' + b.getWest().toFixed(2) + '_' + b.getNorth().toFixed(2) + '_' + b.getEast().toFixed(2);
+        
+        if (!forceRefresh) {
+          try {
+            var cached = localStorage.getItem(key);
+            if (cached) {
+              var parsed = JSON.parse(cached);
+              if (Date.now() - parsed.t < 86400000) {
+                parsed.d.forEach(function(item) { featureStore.set(item.id, item); });
+                renderMarkers();
+                return;
+              }
+            }
+          } catch (e) {}
+        }
+
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
+
+        var bbox = b.getSouth().toFixed(4) + ',' + b.getWest().toFixed(4) + ',' + b.getNorth().toFixed(4) + ',' + b.getEast().toFixed(4);
+        var q = '[out:json][timeout:10][bbox:' + bbox + '];(nwr["man_made"="mast"];nwr["man_made"="tower"];nwr["man_made"="communications_tower"];nwr["man_made"="water_tower"];nwr["man_made"="chimney"];nwr["generator:source"="wind"];);out center qt;';
+
+        var t0 = performance.now();
+        searchBtn.disabled = true;
+        statusEl.textContent = 'Racing 3 servers...';
+        try {
+          var data = await raceMirrors(q, activeController.signal);
+          var batch = [];
+          data.elements.forEach(function(el) {
+            var lat = el.lat !== undefined ? el.lat : (el.center ? el.center.lat : null);
+            var lon = el.lon !== undefined ? el.lon : (el.center ? el.center.lon : null);
+            if (!lat || !lon) return;
+            var tags = el.tags || {}, cat = classifyFeature(tags);
+            var item = { id: el.type[0] + el.id, lat: lat, lon: lon, tags: tags, category: cat, heightInfo: resolveHeight(tags, cat) };
+            featureStore.set(item.id, item);
+            batch.push(item);
+          });
+          try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d: batch })); } catch (e) {}
+          renderMarkers();
+          statusEl.textContent += ' • ' + ((performance.now() - t0) / 1000).toFixed(1) + 's';
+        } catch (err) {
+          if (err.name !== 'AbortError') statusEl.textContent = 'Servers busy—zoom in slightly & tap Refresh.';
+        } finally { searchBtn.disabled = false; }
+      }
+
+      locateBtn.addEventListener('click', function() {
+        if (!navigator.geolocation) { statusEl.textContent = 'GPS not supported in this browser.'; return; }
+        statusEl.textContent = 'Finding your location...';
+        navigator.geolocation.getCurrentPosition(function(pos) {
+          map.setView([pos.coords.latitude, pos.coords.longitude], 11);
+        }, function() {
+          statusEl.textContent = 'Location permission denied or unavailable.';
+        });
+      });
+
+      var moveTimer = null;
+      map.on('moveend', function() {
+        renderMarkers();
+        clearTimeout(moveTimer);
+        moveTimer = setTimeout(function() { fetchStructures(false); }, 400);
+      });
+
+      searchBtn.addEventListener('click', function() { fetchStructures(true); });
+      document.querySelectorAll('.type-filter').forEach(function(cb) { cb.addEventListener('change', renderMarkers); });
+      minHeightInput.addEventListener('input', renderMarkers);
+      includeEstimatesCb.addEventListener('change', renderMarkers);
+      setTimeout(function() { map.invalidateSize(); fetchStructures(false); }, 150);
+    }
+    initApp();
+  </script>
+</body>
+</html>
