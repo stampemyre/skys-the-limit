@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sky's the Limit</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; background: #121212; color: #fff; }
+    #controls { background: #18181f; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid #2b2b36; z-index: 1000; }
+    .filter-group { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.82rem; }
+    .filter-group label { display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none; }
+    input[type="number"] { width: 62px; padding: 4px 6px; border-radius: 5px; border: 1px solid #3a3a48; background: #24242e; color: #fff; font-size: 0.82rem; }
+    button { background: #4cc9f0; color: #0b0c10; border: none; padding: 6px 12px; border-radius: 5px; font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+    button.sec { background: #24242e; color: #e2e8f0; border: 1px solid #3a3a48; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .gh-link { margin-left: auto; font-size: 0.76rem; color: #4cc9f0; text-decoration: none; border: 1px solid rgba(76, 201, 240, 0.35); padding: 4px 9px; border-radius: 5px; background: rgba(76, 201, 240, 0.08); }
+    .status-row { width: 100%; display: flex; align-items: center; gap: 8px; }
+    #status { font-size: 0.76rem; color: #94a3b8; white-space: nowrap; }
+    .prog-wrap { flex: 1; height: 4px; background: #24242e; border-radius: 99px; overflow: hidden; max-width: 180px; opacity: 0; transition: opacity 0.2s; }
+    .prog-wrap.active { opacity: 1; }
+    #progBar { height: 100%; width: 0%; background: linear-gradient(90deg, #4cc9f0, #f72585); transition: width 0.15s ease-out; }
+    #map { flex: 1; width: 100%; min-height: 300px; background: #141418; }
+    .dark-tiles { filter: invert(100%) hue-rotate(180deg) brightness(94%) contrast(92%); }
+    .legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+    .leaflet-tooltip.h-pill { background: rgba(15, 17, 23, 0.88) !important; color: #f8fafc !important; border: none !important; border-radius: 99px !important; padding: 1px 6px !important; font-size: 10.5px !important; font-weight: 700 !important; box-shadow: 0 2px 6px rgba(0,0,0,0.65) !important; }
+    .leaflet-tooltip.h-pill::before { display: none !important; }
+    .leaflet-tooltip.h-pill.est { color: #fcd34d !important; font-weight: 600 !important; }
+    .leaflet-popup-content-wrapper { background: #1b1d26 !important; color: #f1f5f9 !important; border: 1px solid #2e3244 !important; border-radius: 10px !important; box-shadow: 0 10px 25px rgba(0,0,0,0.75) !important; padding: 0 !important; }
+    .leaflet-popup-content { margin: 12px 14px !important; min-width: 215px !important; font-family: inherit !important; color: #f1f5f9 !important; }
+    .leaflet-popup-tip { background: #1b1d26 !important; border: 1px solid #2e3244 !important; }
+    .leaflet-container a.leaflet-popup-close-button { color: #94a3b8 !important; padding: 6px 8px 0 0 !important; }
+    .pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; padding-right: 14px; }
+    .pop-title { font-size: 0.94rem; font-weight: 700; color: #ffffff !important; line-height: 1.25; }
+    .pop-badge { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; padding: 2px 7px; border-radius: 99px; color: #0b0c10 !important; white-space: nowrap; }
+    .pop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #12141b; padding: 8px; border-radius: 7px; margin-bottom: 8px; border: 1px solid #252836; }
+    .pop-stat-lbl { font-size: 0.66rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; }
+    .pop-stat-val { font-size: 0.88rem; font-weight: 700; color: #f8fafc; margin-top: 1px; }
+    .pop-stat-val.est { color: #fcd34d; }
+    .pop-meta { font-size: 0.76rem; color: #cbd5e1; line-height: 1.45; margin-bottom: 8px; }
+    .pop-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #2a2e3d; padding-top: 7px; font-size: 0.72rem; color: #94a3b8; }
+    .copy-btn { background: #262a38; color: #4cc9f0; border: 1px solid #363b4e; padding: 3px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <div class="filter-group">
+      <label><input type="checkbox" class="type-filter" value="mast" checked><span class="legend-dot" style="background:#f72585"></span> Masts</label>
+      <label><input type="checkbox" class="type-filter" value="tower" checked><span class="legend-dot" style="background:#a855f7"></span> Towers</label>
+      <label><input type="checkbox" class="type-filter" value="wind_turbine" checked><span class="legend-dot" style="background:#4cc9f0"></span> Wind Turbines</label>
+      <label><input type="checkbox" class="type-filter" value="chimney" checked><span class="legend-dot" style="background:#f8961e"></span> Chimneys</label>
+    </div>
+    <div class="filter-group">
+      <label>Min (m): <input type="number" id="minHeight" value="0" min="0" step="10"></label>
+      <label><input type="checkbox" id="includeEstimates" checked> ≈ Estimates</label>
+      <button id="searchBtn">Refresh</button>
+      <button id="locateBtn" class="sec">My Location</button>
+    </div>
+    <a id="ghLink" class="gh-link" target="_blank" rel="noopener">Get the HTML file here</a>
+    <div class="status-row">
+      <span id="status">Loading map... 0%</span>
+      <div id="progWrap" class="prog-wrap"><div id="progBar"></div></div>
+    </div>
+  </div>
+  <div id="map"></div>
+  <script>
+    var repoUser = 'stampemyre';
+    document.getElementById('ghLink').href = 'https://' + ['github', 'com'].join('.') + '/' + repoUser + '/skys-the-limit';
+    var statusEl = document.getElementById('status');
+    var progWrap = document.getElementById('progWrap');
+    var progBar = document.getElementById('progBar');
+
+    function setProgress(pct, text) {
+      if (text) statusEl.textContent = text;
+      if (pct === null) { progWrap.classList.remove('active'); return; }
+      progWrap.classList.add('active');
+      progBar.style.width = Math.min(100, Math.max(0, pct)) + '%';
+    }
+    function loadCSS(href) {
+      return new Promise(function(resolve) {
+        var link = document.createElement('link');
+        link.rel = 'stylesheet'; link.href = href;
+        link.onload = resolve; link.onerror = resolve;
+        document.head.appendChild(link);
+      });
+    }
+    function loadScript(src) {
+      return new Promise(function(resolve, reject) {
+        var script = document.createElement('script');
+        script.src = src; script.onload = resolve;
+        script.onerror = function() { reject(new Error('Failed: ' + src)); };
+        document.body.appendChild(script);
+      });
+    }
+    async function initApp() {
+      try {
+        setProgress(15, 'Loading map engine... 15%');
+        var cdn = 'https://' + ['unpkg', 'com'].join('.');
+        await Promise.all([
+          loadCSS(cdn + '/leaflet@1.9.4/dist/leaflet.css'),
+          loadCSS(cdn + '/leaflet.markercluster@1.5.3/dist/MarkerCluster.css'),
+          loadCSS(cdn + '/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css'),
+          loadScript(cdn + '/leaflet@1.9.4/dist/leaflet.js')
+        ]);
+        setProgress(45, 'Loading clusters... 45%');
+        await loadScript(cdn + '/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js');
+        startMap();
+      } catch (err) { setProgress(null, 'Library error: ' + err.message); }
+    }
+    function startMap() {
+      var map = L.map('map', { preferCanvas: true }).setView([50.15, 8.62], 11);
+      var tileUrl = 'https://{s}.' + ['tile', 'openstreetmap', 'org'].join('.') + '/{z}/{x}/{y}.png';
+      L.tileLayer(tileUrl, { attribution: '&copy; OSM', maxZoom: 19, className: 'dark-tiles' }).addTo(map);
+      var markers = L.markerClusterGroup({ chunkedLoading: true, maxClusterRadius: 42, disableClusteringAtZoom: 13 });
+      map.addLayer(markers);
+
+      var searchBtn = document.getElementById('searchBtn');
+      var locateBtn = document.getElementById('locateBtn');
+      var minHeightInput = document.getElementById('minHeight');
+      var includeEstimatesCb = document.getElementById('includeEstimates');
+      var featureStore = new Map();
+      var activeController = null;
+      var typeColors = { mast: '#f72585', tower: '#a855f7', wind_turbine: '#4cc9f0', chimney: '#f8961e' };
+
+      function extractNum(val) {
+        if (!val) return null;
+        var m = String(val).replace(',', '.').match(/-?[\d.]+/);
+        if (!m) return null;
+        var n = parseFloat(m[0]);
+        if (String(val).toLowerCase().indexOf('ft') !== -1) n = Math.round(n * 0.3048 * 10) / 10;
+        return isNaN(n) ? null : n;
+      }
+      function classifyFeature(tags) {
+        if (!tags) return 'tower';
+        if (tags['generator:source'] === 'wind' || tags.man_made === 'wind_turbine') return 'wind_turbine';
+        if (tags.man_made === 'mast' || tags.man_made === 'communications_tower') return 'mast';
+        if (tags.man_made === 'chimney') return 'chimney';
+        return 'tower';
+      }
+      function resolveHeight(tags, cat) {
+        if (!tags) return { value: null, estimated: false };
+        var keys = ['height', 'seamark:landmark:height', 'building:height'];
+        for (var i = 0; i < keys.length; i++) {
+          var v = extractNum(tags[keys[i]]);
+          if (v && v > 0) return { value: v, estimated: false };
+        }
+        if (cat === 'wind_turbine') {
+          var hub = extractNum(tags['height:hub'] || tags['hub_height']);
+          var rot = extractNum(tags['rotor:diameter']);
+          if (hub && rot) return { value: Math.round(hub + rot / 2), estimated: false };
+          if (hub) return { value: Math.round(hub * 1.45), estimated: true };
+          return { value: 150, estimated: true };
+        }
+        var est = extractNum(tags['est_height']);
+        if (est && est > 0) return { value: est, estimated: true };
+        var sub = (tags['tower:type'] || tags['man_made'] || String()).toLowerCase();
+        var con = (tags['tower:construction'] || String()).toLowerCase();
+        if (tags.man_made === 'communications_tower') return { value: 120, estimated: true };
+        if (cat === 'mast') return { value: (con === 'guyed_lattice' || con === 'guyed_tube') ? 90 : (sub.indexOf('lighting') !== -1 ? 25 : 45), estimated: true };
+        if (cat === 'tower') return { value: sub === 'observation' ? 30 : (sub === 'water_tower' || tags.man_made === 'water_tower' ? 35 : (sub === 'cooling' ? 100 : 40)), estimated: true };
+        if (cat === 'chimney') return { value: 50, estimated: true };
+        return { value: null, estimated: false };
+      }
+      async function enrichElevations(items) {
+        var missing = items.filter(function(it) { return it.groundAsl === null; }).slice(0, 100);
+        if (!missing.length) return;
+        try {
+          var lats = missing.map(function(i) { return i.lat.toFixed(4); }).join(',');
+          var lons = missing.map(function(i) { return i.lon.toFixed(4); }).join(',');
+          var res = await fetch('https://' + ['api', 'open-meteo', 'com'].join('.') + '/v1/elevation?latitude=' + lats + '&longitude=' + lons);
+          if (!res.ok) return;
+          var json = await res.json();
+          if (json && Array.isArray(json.elevation)) {
+            missing.forEach(function(it, idx) { if (typeof json.elevation[idx] === 'number') it.groundAsl = Math.round(json.elevation[idx]); });
+            renderMarkers(true);
+          }
+        } catch (e) {}
+      }
+      function buildPopupNode(item) {
+        var wrap = document.createElement('div');
+        var head = document.createElement('div'); head.className = 'pop-head';
+        var titleEl = document.createElement('div'); titleEl.className = 'pop-title';
+        titleEl.textContent = item.tags.name || item.tags.ref || item.category.replace('_', ' ').toUpperCase();
+        var badge = document.createElement('span'); badge.className = 'pop-badge';
+        badge.style.background = typeColors[item.category]; badge.textContent = item.category.replace('_', ' ');
+        head.appendChild(titleEl); head.appendChild(badge); wrap.appendChild(head);
+
+        var grid = document.createElement('div'); grid.className = 'pop-grid';
+        var hVal = item.heightInfo.value;
+        var s1 = document.createElement('div');
+        var l1 = document.createElement('div'); l1.className = 'pop-stat-lbl'; l1.textContent = 'Height (AGL)';
+        var v1 = document.createElement('div'); v1.className = 'pop-stat-val' + (item.heightInfo.estimated ? ' est' : '');
+        v1.textContent = hVal !== null ? (item.heightInfo.estimated ? '≈ ' : String()) + hVal + ' m' : 'Unknown';
+        s1.appendChild(l1); s1.appendChild(v1);
+
+        var s2 = document.createElement('div');
+        var l2 = document.createElement('div'); l2.className = 'pop-stat-lbl'; l2.textContent = 'Top Above Sea';
+        var v2 = document.createElement('div'); v2.className = 'pop-stat-val' + (item.heightInfo.estimated ? ' est' : '');
+        v2.textContent = (item.groundAsl !== null && hVal !== null) ? (item.heightInfo.estimated ? '≈ ' : String()) + Math.round(item.groundAsl + hVal) + ' m ASL' : (item.groundAsl !== null ? item.groundAsl + ' m (base)' : 'Loading...');
+        s2.appendChild(l2); s2.appendChild(v2);
+        grid.appendChild(s1); grid.appendChild(s2); wrap.appendChild(grid);
+
+        var metaLines = [];
+        if (item.groundAsl !== null) metaLines.push('Ground elevation: ' + item.groundAsl + ' m ASL');
+        if (item.tags.operator) metaLines.push('Operator: ' + item.tags.operator);
+        if (item.tags['tower:construction']) metaLines.push('Build: ' + item.tags['tower:construction'].replace('_', ' '));
+        if (metaLines.length) {
+          var meta = document.createElement('div'); meta.className = 'pop-meta'; meta.innerText = metaLines.join('\n');
+          wrap.appendChild(meta);
+        }
+        var foot = document.createElement('div'); foot.className = 'pop-foot';
+        var coordsText = item.lat.toFixed(5) + ', ' + item.lon.toFixed(5);
+        var cSpan = document.createElement('span'); cSpan.textContent = coordsText;
+        var copyBtn = document.createElement('button'); copyBtn.className = 'copy-btn'; copyBtn.textContent = 'Copy Coords';
+        copyBtn.onclick = function() {
+          if (navigator.clipboard) navigator.clipboard.writeText(coordsText);
+          copyBtn.textContent = 'Copied!'; setTimeout(function() { copyBtn.textContent = 'Copy Coords'; }, 1200);
+        };
+        foot.appendChild(cSpan); foot.appendChild(copyBtn); wrap.appendChild(foot);
+        return wrap;
+      }
+      function renderMarkers(keepStatus) {
+        markers.clearLayers();
+        var activeTypes = {};
+        document.querySelectorAll('.type-filter:checked').forEach(function(cb) { activeTypes[cb.value] = true; });
+        var minH = parseFloat(minHeightInput.value) || 0;
+        var allowEst = includeEstimatesCb.checked;
+        var bounds = map.getBounds().pad(0.2);
+        var shown = 0, exact = 0, layerList = [], visibleItems = [];
+
+        featureStore.forEach(function(item) {
+          if (!bounds.contains([item.lat, item.lon]) || !activeTypes[item.category]) return;
+          if (!allowEst && item.heightInfo.estimated) return;
+          if (minH > 0 && (item.heightInfo.value === null || item.heightInfo.value < minH)) return;
+          if (!item.heightInfo.estimated && item.heightInfo.value !== null) exact++;
+          visibleItems.push(item);
+
+          var m = L.circleMarker([item.lat, item.lon], { radius: item.heightInfo.estimated ? 5.5 : 7.5, fillColor: typeColors[item.category], color: '#0f1117', weight: 1.5, opacity: 1, fillOpacity: 0.95 });
+          var hVal = item.heightInfo.value;
+          var topAsl = (item.groundAsl !== null && hVal !== null) ? Math.round(item.groundAsl + hVal) : null;
+          var hLabel = hVal !== null ? (item.heightInfo.estimated ? '≈' : String()) + hVal + 'm' : '?';
+          if (topAsl !== null) hLabel += ' · ' + topAsl + 'm ASL';
+          m.bindTooltip(hLabel, { permanent: true, direction: 'top', offset: [0, -6], className: 'h-pill' + (item.heightInfo.estimated ? ' est' : String()) });
+          m.bindPopup(function() { return buildPopupNode(item); });
+          layerList.push(m); shown++;
+        });
+        markers.addLayers(layerList);
+        if (!keepStatus) setProgress(null, shown + ' spots (' + exact + ' exact · ' + featureStore.size + ' cached)');
+        return visibleItems;
+      }
+      async function fetchFast(query, signal) {
+        var urls = ['https://' + ['overpass-api', 'de'].join('.') + '/api/interpreter', 'https://' + ['overpass', 'kumi', 'systems'].join('.') + '/api/interpreter', 'https://' + ['maps', 'mail', 'ru'].join('.') + '/osm/tools/overpass/api/interpreter'];
+        var res = await Promise.any(urls.map(function(u) { return fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(query), signal: signal }).then(function(r) { if (!r.ok) throw new Error(r.status); return r; }); }));
+        setProgress(45, 'Downloading data... 45%');
+        if (!res.body || !res.body.getReader) { var txt = await res.text(); setProgress(85, 'Parsing... 85%'); return JSON.parse(txt); }
+        var reader = res.body.getReader(), decoder = new TextDecoder(), chunks = String(), bytes = 0;
+        while (true) {
+          var step = await reader.read();
+          if (step.done) break;
+          bytes += step.value.length; chunks += decoder.decode(step.value, { stream: true });
+          var pct = Math.min(85, 45 + Math.round((bytes / 150000) * 40));
+          setProgress(pct, 'Downloading... ' + pct + '% (' + Math.round(bytes / 1024) + ' KB)');
+        }
+        setProgress(90, 'Rendering pins... 90%');
+        return JSON.parse(chunks);
+      }
+      async function fetchStructures(forceRefresh) {
+        if (map.getZoom() < 9) { setProgress(null, 'Zoom in (level 9+) to load spots.'); return; }
+        var b = map.getBounds().pad(0.1);
+        var key = 'stl2_' + b.getSouth().toFixed(2) + '_' + b.getWest().toFixed(2) + '_' + b.getNorth().toFixed(2) + '_' + b.getEast().toFixed(2);
+        if (!forceRefresh) {
+          try {
+            var cached = localStorage.getItem(key);
+            if (cached) {
+              var parsed = JSON.parse(cached);
+              if (Date.now() - parsed.t < 86400000) { parsed.d.forEach(function(item) { featureStore.set(item.id, item); }); enrichElevations(renderMarkers(false)); return; }
+            }
+          } catch (e) {}
+        }
+        if (activeController) activeController.abort();
+        activeController = new AbortController();
+        var bbox = b.getSouth().toFixed(4) + ',' + b.getWest().toFixed(4) + ',' + b.getNorth().toFixed(4) + ',' + b.getEast().toFixed(4);
+        var q = '[out:json][timeout:8][maxsize:2000000][bbox:' + bbox + '];(nw["man_made"="mast"];nw["man_made"="tower"];nw["man_made"="communications_tower"];nw["man_made"="water_tower"];nw["man_made"="chimney"];nw["generator:source"="wind"];);out center qt;';
+        var t0 = performance.now(); searchBtn.disabled = true; setProgress(15, 'Connecting to servers... 15%');
+        try {
+          var data = await fetchFast(q, activeController.signal);
+          var batch = [];
+          data.elements.forEach(function(el) {
+            var lat = el.lat !== undefined ? el.lat : (el.center ? el.center.lat : null);
+            var lon = el.lon !== undefined ? el.lon : (el.center ? el.center.lon : null);
+            if (!lat || !lon) return;
+            var tags = el.tags || {}, cat = classifyFeature(tags), ele = extractNum(tags.ele);
+            var item = { id: el.type[0] + el.id, lat: lat, lon: lon, tags: tags, category: cat, heightInfo: resolveHeight(tags, cat), groundAsl: ele !== null ? Math.round(ele) : null };
+            featureStore.set(item.id, item); batch.push(item);
+          });
+          try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d: batch })); } catch (e) {}
+          var sec = ((performance.now() - t0) / 1000).toFixed(1), visItems = renderMarkers(true);
+          setProgress(100, visItems.length + ' spots loaded in ' + sec + 's · 100%');
+          setTimeout(function() { setProgress(null); }, 1200);
+          enrichElevations(visItems);
+        } catch (err) { if (err.name !== 'AbortError') setProgress(null, 'Slow area—zoom in slightly & tap Refresh.'); }
+        finally { searchBtn.disabled = false; }
+      }
+      locateBtn.addEventListener('click', function() {
+        if (!navigator.geolocation) { setProgress(null, 'GPS not supported in this browser.'); return; }
+        setProgress(20, 'Finding your GPS location... 20%');
+        navigator.geolocation.getCurrentPosition(function(pos) { map.setView([pos.coords.latitude, pos.coords.longitude], 11); }, function() { setProgress(null, 'Location permission denied or unavailable.'); });
+      });
+      var moveTimer = null;
+      map.on('moveend', function() { renderMarkers(false); clearTimeout(moveTimer); moveTimer = setTimeout(function() { fetchStructures(false); }, 350); });
+      searchBtn.addEventListener('click', function() { fetchStructures(true); });
+      document.querySelectorAll('.type-filter').forEach(function(cb) { cb.addEventListener('change', function() { renderMarkers(false); }); });
+      minHeightInput.addEventListener('input', function() { renderMarkers(false); });
+      includeEstimatesCb.addEventListener('change', function() { renderMarkers(false); });
+      setTimeout(function() { map.invalidateSize(); fetchStructures(false); }, 100);
+    }
+    initApp();
+  </script>
+</body>
+</html>
