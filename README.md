@@ -1,6 +1,6 @@
 Sky's the Limit
 
-A free, fast, zero-paywall map for finding tall structures anywhere in the world—built for lattice climbers, urban explorers, radio nerds, and anyone curious about the tallest masts, towers, wind turbines, and industrial chimneys near them.
+A free, fast, zero-paywall map for finding tall structures anywhere in the world—built for lattice climbers, urban explorers, radio nerds, and anyone curious about abandoned spots and the tallest masts, towers, wind turbines, and industrial chimneys near them.
 
 Features
 
@@ -11,7 +11,7 @@ Features
 
 Disclaimer
 
-This map is strictly for informational and visualization purposes. Climbing radio masts, towers, chimneys, or wind turbines is dangerous, often illegal, and can lead to severe injury, death, or arrest. If you decide to climb anything you find on here, that's 100% on you—I take zero responsibility for any injuries, accidents, or legal trouble. Stay safe and use your head.
+This map is strictly for informational and visualization purposes. Exploring abandones places or climbing radio masts, towers, chimneys, or wind turbines is dangerous, often illegal, and can lead to severe injury, death, or arrest. If you decide to climb anything you find on here, that's 100% on you—I take zero responsibility for any injuries, accidents, or legal trouble. Stay safe and use your head.
 
 Download & Run
 
